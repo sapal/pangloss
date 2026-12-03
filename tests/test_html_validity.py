@@ -2001,6 +2001,50 @@ def test_hold_original_disables_selection_switches_whole_section_and_preserves_s
     assert data["timerClearedAfterLargeMove"] is True
 
 
+def test_header_displays_audio_duration():
+    from pangloss.audio import pcm_to_wav
+    from pangloss.export import format_audio_duration
+
+    assert format_audio_duration(0) == "0:00"
+    assert format_audio_duration(48.0) == "0:48"
+    assert format_audio_duration(754.0) == "12:34"
+    assert format_audio_duration(3909.0) == "1:05:09"
+
+    metadata: StoryMetadata = {
+        "title": "Test Story",
+        "characters": [{"name": "Narrator", "description": "N", "voice": "Puck", "voiceProfile": "Calm"}],
+        "difficultWords": [],
+        "paragraphs": [
+            {
+                "id": 1,
+                "originalText": "One.",
+                "translatedText": "Eins.",
+                "turns": [{"speaker": "Narrator", "text": "Eins."}],
+                "chunks": [{"chunk_index": 0, "start_sec": 0.0, "end_sec": 29.71, "start_char": 0, "end_char": 5, "speakers": ["Narrator"]}],
+            },
+            {
+                "id": 2,
+                "originalText": "Two.",
+                "translatedText": "Zwei.",
+                "turns": [{"speaker": "Narrator", "text": "Zwei."}],
+                "chunks": [{"chunk_index": 0, "start_sec": 0.0, "end_sec": 18.27, "start_char": 0, "end_char": 5, "speakers": ["Narrator"]}],
+            },
+        ],
+    }
+
+    # 1) Computed from actual WAV audio chunks (2s + 2s = 4s -> 0:04)
+    two_sec_wav = pcm_to_wav(b"\x00\x00" * 24000 * 2, sample_rate=24000)
+    html_with_wavs = generate_html(metadata, {1: two_sec_wav, 2: two_sec_wav}, "English", "German", "B1")
+    assert "Pangloss • 0:04 • German B1" in html_with_wavs
+    assert "Immersive Audiobooks" not in html_with_wavs
+
+    # 2) Fallback to metadata chunk timings when audio_chunks is empty (29.71 + 18.27 = 47.98s -> 0:48)
+    html_from_meta = generate_html(metadata, {}, "English", "German", "B1")
+    assert "Pangloss • 0:48 • German B1" in html_from_meta
+    assert "Immersive Audiobooks" not in html_from_meta
+
+
+
 
 if __name__ == "__main__":
     try:

@@ -4,8 +4,39 @@ import json
 import os
 import string
 from pathlib import Path
-from .audio import wav_to_mp3_bytes, merge_wavs_to_mp3
+from .audio import get_wav_duration_ms, wav_to_mp3_bytes, merge_wavs_to_mp3
 from .models import StoryMetadata
+
+
+def format_audio_duration(total_seconds: float) -> str:
+    """Formats audio duration in seconds as M:SS or H:MM:SS."""
+    total_sec = max(0, int(round(total_seconds or 0.0)))
+    hours, rem = divmod(total_sec, 3600)
+    minutes, seconds = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{minutes}:{seconds:02d}"
+
+
+def compute_total_audio_duration_sec(metadata: StoryMetadata, audio_chunks: dict) -> float:
+    """Computes total audio duration in seconds from WAV chunks, falling back to metadata chunk timings."""
+    total_sec = 0.0
+    if audio_chunks:
+        for wav_data in audio_chunks.values():
+            if not wav_data:
+                continue
+            try:
+                total_sec += get_wav_duration_ms(wav_data) / 1000.0
+            except Exception:
+                continue
+    if total_sec <= 0.0:
+        for p in metadata.get("paragraphs", []):
+            if p.get("skip_audio"):
+                continue
+            chunks = p.get("chunks")
+            if chunks:
+                total_sec += max(0.0, float(chunks[-1].get("end_sec", 0.0)))
+    return total_sec
 
 def generate_html(metadata: StoryMetadata, audio_chunks: dict, source_lang: str, target_lang: str, level: str, audio_dir: Path | None = None) -> str:
     """Generates a standalone HTML file with embedded audio and metadata using a template file."""
@@ -102,9 +133,11 @@ def generate_html(metadata: StoryMetadata, audio_chunks: dict, source_lang: str,
         html_str = f.read()
 
     # Substitution mapping for HTML
+    audio_duration = format_audio_duration(compute_total_audio_duration_sec(metadata, audio_chunks))
     subs = {
         "source_lang_code": "pl" if source_lang == "Polish" else "en",
         "title": metadata["title"],
+        "audio_duration": audio_duration,
         "dictionary_label": t["dictionary"],
         "lexicon_label": t["lexicon"],
         "vocabulary_label": t["vocabulary"],
